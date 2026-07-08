@@ -1,0 +1,51 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+*.tsbuildinfo
+
+# Runtime data and logs
+logs/
+*.log
+*.pid
+
+# Local environment
+.env
+.env.*
+!.env.example
+
+# Dataset and evaluator submissions
+data/*
+!data/.gitkeep
+
+# Generated CDN/check artifacts
+cdn-assets*.json
+*.manifest.json
+
+# Local caches
+.vite/
+.vite-temp/
+.cache/
+.npm/
+
+# Test and coverage output
+coverage/
+test-results/
+playwright-report/
+
+# Archives and local snapshots
+*.tar
+*.tar.gz
+*.tgz
+*.zip
+*-backup*/
+*-snapshot*/
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.idea/
+.vscode/

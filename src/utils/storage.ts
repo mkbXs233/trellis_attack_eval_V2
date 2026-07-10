@@ -16,6 +16,29 @@ export type BatchDrawState = {
   updatedAt: string;
 };
 
+export type DrawGroupState = {
+  queue: string[];
+  cycle: number;
+  lastSampleId?: string;
+};
+
+export type GeneratedDrawBatch = {
+  batchId: string;
+  batchIndex: number;
+  sampleIdsByGroup: Record<string, string>;
+  createdAt: string;
+};
+
+export type DynamicBatchDrawState = {
+  version: 2;
+  manifestKey: string;
+  drawSeed: string;
+  nextDrawIndex: number;
+  groups: Record<string, DrawGroupState>;
+  generatedBatches: GeneratedDrawBatch[];
+  updatedAt: string;
+};
+
 function safeGetItem(key: string): string | null {
   try {
     return localStorage.getItem(key);
@@ -186,6 +209,59 @@ export function readBatchDrawState(manifestKey: string): BatchDrawState {
 
 export function saveBatchDrawState(state: BatchDrawState): void {
   safeSetItem(batchDrawKey(), JSON.stringify({
+    ...state,
+    updatedAt: new Date().toISOString()
+  }));
+}
+
+function dynamicBatchDrawKey(): string {
+  return `${STORAGE_PREFIX}:dynamic_batch_draw_state_v2`;
+}
+
+function createDrawSeed(): string {
+  return globalThis.crypto?.randomUUID?.() || `draw_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+}
+
+export function createDynamicBatchDrawState(manifestKey: string): DynamicBatchDrawState {
+  return {
+    version: 2,
+    manifestKey,
+    drawSeed: createDrawSeed(),
+    nextDrawIndex: 1,
+    groups: {},
+    generatedBatches: [],
+    updatedAt: new Date().toISOString()
+  };
+}
+
+export function readDynamicBatchDrawState(manifestKey: string): DynamicBatchDrawState {
+  const raw = safeGetItem(dynamicBatchDrawKey());
+  if (!raw) return createDynamicBatchDrawState(manifestKey);
+
+  try {
+    const parsed = JSON.parse(raw) as DynamicBatchDrawState;
+    if (
+      parsed &&
+      parsed.version === 2 &&
+      parsed.manifestKey === manifestKey &&
+      typeof parsed.drawSeed === 'string' &&
+      Number.isInteger(parsed.nextDrawIndex) &&
+      parsed.nextDrawIndex > 0 &&
+      parsed.groups &&
+      typeof parsed.groups === 'object' &&
+      Array.isArray(parsed.generatedBatches)
+    ) {
+      return parsed;
+    }
+  } catch {
+    return createDynamicBatchDrawState(manifestKey);
+  }
+
+  return createDynamicBatchDrawState(manifestKey);
+}
+
+export function saveDynamicBatchDrawState(state: DynamicBatchDrawState): void {
+  safeSetItem(dynamicBatchDrawKey(), JSON.stringify({
     ...state,
     updatedAt: new Date().toISOString()
   }));

@@ -1,6 +1,16 @@
-export function stableShuffle<T>(items: T[], seed = 20260703): T[] {
+function seedToNumber(seed: number | string): number {
+  if (typeof seed === 'number') return seed;
+  let hash = 2166136261;
+  for (let index = 0; index < seed.length; index += 1) {
+    hash ^= seed.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+export function stableShuffle<T>(items: T[], seed: number | string = 20260703): T[] {
   const result = [...items];
-  let value = seed;
+  let value = seedToNumber(seed);
   const random = () => {
     value = (value * 9301 + 49297) % 233280;
     return value / 233280;

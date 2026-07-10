@@ -181,13 +181,16 @@ function shuffleSamples(samples, seed) {
   return shuffled;
 }
 
-function buildBatches(groups, batchRandomSeed) {
-  if (groups.length === 0) return [];
-  const batchCount = Math.min(...groups.map((group) => group.samples.length));
-  const shuffledGroups = groups.map((group) => ({
+function buildSeededGroups(groups, batchRandomSeed) {
+  return groups.map((group) => ({
     ...group,
     samples: shuffleSamples(group.samples, `${batchRandomSeed}:${group.groupId}`)
   }));
+}
+
+function buildBatchesFromSeededGroups(seededGroups) {
+  if (seededGroups.length === 0) return [];
+  const batchCount = Math.min(...seededGroups.map((group) => group.samples.length));
   const batches = [];
   for (let offset = 0; offset < batchCount; offset += 1) {
     const batchIndex = offset + 1;
@@ -195,13 +198,19 @@ function buildBatches(groups, batchRandomSeed) {
     batches.push({
       batchId,
       batchIndex,
-      samples: shuffledGroups.map((group) => ({
+      samples: seededGroups.map((group) => ({
         ...group.samples[offset],
         batchId
       }))
     });
   }
   return batches;
+}
+
+function buildSamplesByGroup(seededGroups) {
+  return Object.fromEntries(
+    seededGroups.map((group) => [group.groupId, group.samples])
+  );
 }
 
 export async function buildDatasetManifest({ datasetRoot, batchRandomSeed = 'trellis-attack-eval-v2', assetBaseUrl = '' }) {
@@ -241,7 +250,9 @@ export async function buildDatasetManifest({ datasetRoot, batchRandomSeed = 'tre
   }
 
   const samples = groups.flatMap((group) => group.samples);
-  const batches = buildBatches(groups, batchRandomSeed);
+  const seededGroups = buildSeededGroups(groups, batchRandomSeed);
+  const batches = buildBatchesFromSeededGroups(seededGroups);
+  const samplesByGroup = buildSamplesByGroup(seededGroups);
   const samplesPerBatch = GROUP_ORDER.length;
   const samplesPerCategory = groups.length > 0
     ? Math.min(...groups.map((group) => group.sampleCount))
@@ -254,6 +265,7 @@ export async function buildDatasetManifest({ datasetRoot, batchRandomSeed = 'tre
     batchRandomSeed,
     samplesPerBatch,
     groups: groups.map(({ samples: _samples, ...group }) => group),
+    samplesByGroup,
     summary: {
       categoryCount: groups.length,
       samplesPerCategory,

@@ -25,7 +25,7 @@ function getInitialView(): View {
 }
 
 function getBatchIdFromHash(): string | undefined {
-  const match = window.location.hash.match(/#\/batch\/(batch_\d{3})/);
+  const match = window.location.hash.match(/#\/batch\/((?:batch_\d{3})|(?:draw_\d+))/);
   return match?.[1];
 }
 

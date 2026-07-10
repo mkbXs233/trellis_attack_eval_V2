@@ -70,6 +70,7 @@ export type DatasetManifest = {
   batchRandomSeed?: string;
   samplesPerBatch: number;
   groups: DatasetGroupSummary[];
+  samplesByGroup: Record<CategoryId, Sample[]>;
   summary: DatasetSummary;
   batches: Batch[];
 };

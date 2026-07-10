@@ -42,6 +42,10 @@ app.use((req, res, next) => {
   res.setHeader('Referrer-Policy', 'same-origin');
   next();
 });
+app.use('/api', (req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+});
 
 function pruneSessions() {
   const now = Date.now();
@@ -115,6 +119,19 @@ async function readJsonSubmissionsWithoutEnsure() {
   } catch {
     return [];
   }
+}
+
+function mergeSubmissionsByEvaluationId(...submissionLists) {
+  const merged = [];
+  const seen = new Set();
+  for (const submissions of submissionLists) {
+    for (const submission of submissions) {
+      if (seen.has(submission.evaluationId)) continue;
+      seen.add(submission.evaluationId);
+      merged.push(submission);
+    }
+  }
+  return merged;
 }
 
 function isValidSubmission(value) {
@@ -199,7 +216,10 @@ function isValidLegacySubmissionResult(result) {
 
 async function readSubmissionsFromDisk() {
   await ensureDataFiles();
-  return readJsonSubmissionsWithoutEnsure();
+  return mergeSubmissionsByEvaluationId(
+    await readJsonSubmissionsWithoutEnsure(),
+    await readJsonlSubmissions()
+  );
 }
 
 async function writeSubmissionsToDisk(submissions) {
@@ -210,7 +230,9 @@ async function writeSubmissionsToDisk(submissions) {
 
 async function writeJsonlSubmissionsToDisk(submissions) {
   const content = submissions.map((submission) => JSON.stringify(submission)).join('\n');
-  await fs.writeFile(submissionsJsonlFile, content ? `${content}\n` : '', 'utf8');
+  const tempFile = `${submissionsJsonlFile}.tmp`;
+  await fs.writeFile(tempFile, content ? `${content}\n` : '', 'utf8');
+  await fs.rename(tempFile, submissionsJsonlFile);
 }
 
 async function ensureDataFiles() {
@@ -236,9 +258,11 @@ async function ensureDataFiles() {
 async function appendSubmissionToDisk(submission) {
   const writeOperation = submissionWriteQueue.catch(() => undefined).then(async () => {
     const submissions = await readSubmissionsFromDisk();
-    submissions.push(submission);
-    await writeSubmissionsToDisk(submissions);
-    await fs.appendFile(submissionsJsonlFile, `${JSON.stringify(submission)}\n`, 'utf8');
+    const next = submissions.some((item) => item.evaluationId === submission.evaluationId)
+      ? submissions
+      : [...submissions, submission];
+    await writeSubmissionsToDisk(next);
+    await writeJsonlSubmissionsToDisk(next);
   });
   submissionWriteQueue = writeOperation.catch(() => undefined);
   return writeOperation;
@@ -318,7 +342,7 @@ app.post('/api/submissions', async (req, res) => {
   }
   try {
     await appendSubmissionToDisk(submission);
-    res.json({ ok: true });
+    res.json({ ok: true, evaluationId: submission.evaluationId });
   } catch (error) {
     res.status(500).json({
       ok: false,
@@ -348,7 +372,9 @@ app.use((req, res) => {
   res.sendFile(path.join(distDir, 'index.html'));
 });
 
-app.listen(port, '0.0.0.0', () => {
+const server = app.listen(port, '0.0.0.0');
+
+server.on('listening', () => {
   console.log(`[trellis-attack-eval] listening on http://0.0.0.0:${port}`);
   console.log(`[trellis-attack-eval] max concurrent evaluation sessions: ${maxUsers}`);
   console.log(`[trellis-attack-eval] dataset root: ${datasetRoot}`);
@@ -356,4 +382,23 @@ app.listen(port, '0.0.0.0', () => {
   console.log(`[trellis-attack-eval] batch random seed: ${batchRandomSeed}`);
   console.log(`[trellis-attack-eval] submissions json file: ${submissionsJsonFile}`);
   console.log(`[trellis-attack-eval] submissions jsonl file: ${submissionsJsonlFile}`);
+});
+
+server.on('error', (error) => {
+  console.error('[trellis-attack-eval] server error:', error);
+  process.exitCode = 1;
+});
+
+function shutdown(signal) {
+  console.log(`[trellis-attack-eval] received ${signal}, shutting down`);
+  server.close(() => {
+    console.log('[trellis-attack-eval] server stopped');
+    process.exit(0);
+  });
+}
+
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('beforeExit', (code) => {
+  console.log(`[trellis-attack-eval] process beforeExit code=${code}`);
 });

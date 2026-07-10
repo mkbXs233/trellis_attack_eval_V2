@@ -36,13 +36,66 @@ pid_file_is_running() {
   [[ -n "$pid" ]] && ps -p "$pid" >/dev/null 2>&1
 }
 
+get_port_pids() {
+  local pids=""
+
+  if command -v fuser >/dev/null 2>&1; then
+    pids="$(fuser -n tcp "$PORT" 2>/dev/null | tr ' ' '\n' | awk 'NF' | sort -nu | xargs || true)"
+  fi
+
+  if [[ -z "$pids" ]] && command -v lsof >/dev/null 2>&1; then
+    pids="$(lsof -nP -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null | sort -nu | xargs || true)"
+  fi
+
+  if [[ -z "$pids" ]] && command -v ss >/dev/null 2>&1; then
+    pids="$(ss -ltnp "sport = :$PORT" 2>/dev/null | sed -nE 's/.*pid=([0-9]+).*/\1/p' | sort -nu | xargs || true)"
+  fi
+
+  printf '%s' "$pids"
+}
+
+get_pid_file_value() {
+  local file="$1"
+  [[ -f "$file" ]] && cat "$file" 2>/dev/null || true
+}
+
+get_cloudflare_pids() {
+  local pid=""
+  pid="$(get_pid_file_value "$CLOUDFLARE_PID")"
+  if [[ -n "$pid" ]] && ps -p "$pid" >/dev/null 2>&1; then
+    printf '%s' "$pid"
+    return
+  fi
+
+  ps -eo pid=,comm=,args= | awk -v url="$LOCAL_URL" '
+    $2 == "cloudflared" && index($0, "tunnel --url") > 0 && index($0, url) > 0 { print $1 }
+  ' | sort -nu | xargs || true
+}
+
+sync_web_pid_file() {
+  local pids="$1"
+  local count
+  count="$(printf '%s\n' "$pids" | awk 'NF { count += 1 } END { print count + 0 }')"
+  if [[ "$count" -eq 1 ]]; then
+    printf '%s\n' "$pids" > "$WEB_PID"
+  fi
+}
+
 web_is_ready() {
   curl -fsS "$LOCAL_URL/api/health" >/dev/null 2>&1
+}
+
+web_pid_is_running() {
+  pid_file_is_running "$WEB_PID"
 }
 
 wait_for_web() {
   for _ in $(seq 1 60); do
     web_is_ready && return 0
+    if [[ -f "$WEB_PID" ]] && ! web_pid_is_running; then
+      tail -n 80 "$WEB_LOG" >&2 || true
+      fail "web service process exited before becoming healthy. Check $WEB_LOG"
+    fi
     sleep 1
   done
   tail -n 80 "$WEB_LOG" >&2 || true
@@ -83,19 +136,25 @@ else
 fi
 
 if web_is_ready; then
+  WEB_PIDS="$(get_port_pids)"
+  sync_web_pid_file "$WEB_PIDS"
   info "web service is already running on $LOCAL_URL"
+  info "current web PID(s): ${WEB_PIDS:-unknown}"
 else
   : > "$WEB_LOG"
   info "starting web service on $LOCAL_URL"
   (
     cd "$PROJECT_ROOT"
     export PORT DATASET_ROOT DATA_DIR DATASET_ASSET_BASE_URL
-    exec node server/index.js
+    exec nohup node server/index.js
   ) > "$WEB_LOG" 2>&1 &
   echo $! > "$WEB_PID"
 fi
 
 wait_for_web
+WEB_PIDS="$(get_port_pids)"
+sync_web_pid_file "$WEB_PIDS"
+info "current web PID(s): ${WEB_PIDS:-unknown}"
 
 PUBLIC_URL="$(get_cloudflare_url)"
 if pid_file_is_running "$CLOUDFLARE_PID" && [[ -n "$PUBLIC_URL" ]]; then
@@ -107,6 +166,7 @@ else
   echo $! > "$CLOUDFLARE_PID"
   PUBLIC_URL="$(wait_for_cloudflare_url)"
 fi
+CLOUDFLARE_PIDS="$(get_cloudflare_pids)"
 
 cat <<EOF
 
@@ -114,9 +174,11 @@ Trellis Attack Eval is running.
 
 Local:
   $LOCAL_URL
+  Web PID(s): ${WEB_PIDS:-unknown}
 
 Cloudflare:
   $PUBLIC_URL
+  Cloudflare PID(s): ${CLOUDFLARE_PIDS:-unknown}
 
 Logs:
   $WEB_LOG

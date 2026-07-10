@@ -86,7 +86,7 @@ export function ModelViewer({ title, src, sizeBytes }: Props) {
           exposure="0.95"
           shadow-intensity="1"
           environment-image="neutral"
-          loading="lazy"
+          loading="eager"
           reveal="auto"
           camera-orbit="35deg 70deg 2.8m"
           field-of-view="28deg"

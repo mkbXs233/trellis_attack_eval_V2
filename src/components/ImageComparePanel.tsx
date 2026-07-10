@@ -24,6 +24,9 @@ function ImageTile({ slot, revealType }: { slot: ImageSlot; revealType: boolean 
         <img
           src={currentSrc}
           alt={label}
+          loading="eager"
+          decoding="async"
+          fetchPriority="high"
           onError={() => setFailed(true)}
         />
       )}

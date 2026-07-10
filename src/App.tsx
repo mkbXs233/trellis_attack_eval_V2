@@ -1,17 +1,18 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Cloud, Play, RefreshCcw, Save, Send } from 'lucide-react';
 import { getBatch, getRandomBatch } from './api/datasetApi';
-import { getLocalSubmissions, submitBatchSubmission } from './api/ratingApi';
+import { getLocalSubmissions, submitBatchSubmission, syncLocalSubmissionsToRemote } from './api/ratingApi';
 import { heartbeatRemoteSession, joinRemoteSession, leaveRemoteSession, type RemoteSessionState } from './api/serverApi';
 import { ProgressBar } from './components/ProgressBar';
 import { BatchSummary } from './components/BatchSummary';
 import { SampleCard } from './components/SampleCard';
 import type { Batch } from './types/dataset';
 import type { BatchSubmission, SampleRatingDraft } from './types/rating';
-import { clearDraft, getBatchStartedAt, getSessionId, readDraft, saveDraft } from './utils/storage';
+import { clearDraft, getBatchStartedAt, getSessionId, readDraft, rotateSessionId, saveDraft } from './utils/storage';
 import { uid } from './utils/random';
 import { getImageLayout, resolveChoiceKind } from './utils/imageLayout';
 import { isRatingComplete } from './utils/rating';
+import { startBatchAssetPreload } from './utils/batchPreload';
 import './styles/globals.css';
 
 type View = 'home' | 'evaluation' | 'results';
@@ -35,6 +36,7 @@ function routeHash(view: View, batchId?: string): string {
 }
 
 export default function App() {
+  const [sessionId, setSessionId] = useState(() => getSessionId());
   const [view, setView] = useState<View>(getInitialView);
   const [batch, setBatch] = useState<Batch | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -42,10 +44,22 @@ export default function App() {
   const [submissions, setSubmissions] = useState<BatchSubmission[]>([]);
   const [status, setStatus] = useState<string>('');
   const [serverState, setServerState] = useState<RemoteSessionState>({ ok: true, remoteAvailable: false });
+  const preloadTaskRef = useRef<{ abort: () => void; reprioritize: (index: number) => void } | null>(null);
 
   useEffect(() => {
-    getLocalSubmissions().then(setSubmissions);
-    const sessionId = getSessionId();
+    let cancelled = false;
+
+    async function loadSubmissions() {
+      const initial = await getLocalSubmissions();
+      if (!cancelled) setSubmissions(initial);
+
+      const syncResult = await syncLocalSubmissionsToRemote();
+      if (!cancelled && syncResult.submitted > 0) {
+        setSubmissions(await getLocalSubmissions());
+      }
+    }
+
+    void loadSubmissions();
 
     joinRemoteSession(sessionId).then(setServerState);
     const interval = window.setInterval(() => heartbeatRemoteSession(sessionId), 60000);
@@ -63,11 +77,19 @@ export default function App() {
     }
 
     return () => {
+      cancelled = true;
+      preloadTaskRef.current?.abort();
+      preloadTaskRef.current = null;
       window.clearInterval(interval);
       window.removeEventListener('beforeunload', leave);
       leave();
     };
-  }, []);
+  }, [sessionId]);
+
+  useEffect(() => {
+    if (view !== 'evaluation' || !batch) return;
+    preloadTaskRef.current?.reprioritize(currentIndex);
+  }, [batch, currentIndex, view]);
 
   const completedCount = useMemo(() => {
     if (!batch) return 0;
@@ -81,10 +103,20 @@ export default function App() {
 
   const currentSample = batch?.samples[currentIndex];
   const currentSampleComplete = currentSample ? isRatingComplete(draft[currentSample.sampleId]) : false;
+  const currentSessionCompletedBatchIds = useMemo(() => new Set(
+    submissions
+      .filter((submission) => submission.sessionId === sessionId)
+      .map((submission) => submission.batchId)
+  ), [sessionId, submissions]);
   const maxUnlockedSampleIndex = batch
     ? (firstIncompleteIndex === -1 ? batch.samples.length - 1 : firstIncompleteIndex)
     : -1;
   const isServerFull = serverState.remoteAvailable && !serverState.ok;
+
+  function abortBatchPreload() {
+    preloadTaskRef.current?.abort();
+    preloadTaskRef.current = null;
+  }
 
   function setRoute(nextView: View, batchId?: string) {
     setView(nextView);
@@ -92,8 +124,14 @@ export default function App() {
     if (window.location.hash !== `#${nextHash}`) window.location.hash = nextHash;
   }
 
+  function goHome() {
+    if (view === 'evaluation') abortBatchPreload();
+    setRoute('home');
+  }
+
   function goBack() {
     if (view === 'evaluation') {
+      abortBatchPreload();
       setRoute('home');
       return;
     }
@@ -105,10 +143,12 @@ export default function App() {
   }
 
   function loadBatch(nextBatch: Batch, pushRoute = true) {
+    abortBatchPreload();
     setBatch(nextBatch);
     setCurrentIndex(0);
     setDraft(readDraft(nextBatch.batchId));
     getBatchStartedAt(nextBatch.batchId);
+    preloadTaskRef.current = startBatchAssetPreload(nextBatch, { startIndex: 0 });
     if (pushRoute) setRoute('evaluation', nextBatch.batchId);
     else setView('evaluation');
   }
@@ -119,7 +159,7 @@ export default function App() {
       return;
     }
     try {
-      const randomBatch = await getRandomBatch();
+      const randomBatch = await getRandomBatch(currentSessionCompletedBatchIds);
       loadBatch(randomBatch);
     } catch (error) {
       setStatus(error instanceof Error ? error.message : '真实数据集加载失败。请确认 DATASET_ROOT 和服务端状态。');
@@ -165,7 +205,6 @@ export default function App() {
     const confirmed = window.confirm('确认提交当前批次的全部评分？提交后会清除当前批次暂存草稿。');
     if (!confirmed) return;
 
-    const sessionId = getSessionId();
     const startedAt = getBatchStartedAt(batch.batchId);
     const submittedAt = new Date().toISOString();
 
@@ -212,19 +251,25 @@ export default function App() {
 
     const result = await submitBatchSubmission(submission);
     clearDraft(batch.batchId);
+    abortBatchPreload();
+    setBatch(null);
+    setCurrentIndex(0);
     setDraft({});
     const updated = await getLocalSubmissions();
-    setSubmissions(updated);
+    setSubmissions(updated.some((item) => item.evaluationId === submission.evaluationId)
+      ? updated
+      : [submission, ...updated]);
     setStatus(result.ok
-      ? `提交成功。保存模式：${result.mode === 'server' ? '中国大陆自部署服务器 + 本地备份' : '本地浏览器备份'}。`
-      : `本地已保存，但服务器写入失败：${result.error}`);
-    setRoute('results');
+      ? `提交成功。保存模式：${result.mode === 'server' ? '中国大陆自部署服务器 + 本地备份' : '本地浏览器备份'}。可开始下一批次评测。`
+      : `本地已暂存，但服务器写入失败：${result.error}。系统会在网络恢复后自动补写，可开始下一批次评测。`);
+    setSessionId(rotateSessionId());
+    setRoute('home');
   }
 
   if (view === 'results') {
     return (
       <main className="app-shell">
-        <TopBar view={view} onHome={() => setRoute('home')} onBack={goBack} serverState={serverState} />
+        <TopBar view={view} onHome={goHome} onBack={goBack} serverState={serverState} />
         <section className="hero compact-hero result-hero cyber-panel">
           <span className="eyebrow">Results</span>
           <h1>评分结果</h1>
@@ -244,7 +289,7 @@ export default function App() {
   if (view === 'evaluation' && batch && currentSample) {
     return (
       <main className="app-shell evaluation-shell">
-        <TopBar view={view} onHome={() => setRoute('home')} onBack={goBack} serverState={serverState} />
+        <TopBar view={view} onHome={goHome} onBack={goBack} serverState={serverState} />
         <section className="evaluation-header cyber-panel">
           <div>
             <span className="eyebrow">Evaluation Batch</span>
@@ -303,7 +348,7 @@ export default function App() {
 
   return (
     <main className="app-shell home-shell">
-      <TopBar view={view} onHome={() => setRoute('home')} onBack={goBack} serverState={serverState} />
+      <TopBar view={view} onHome={goHome} onBack={goBack} serverState={serverState} />
       <section className="hero home-hero cyber-panel">
         <div className="hero-copy">
           <span className="eyebrow">Trellis · Single Image 3D Reconstruction</span>

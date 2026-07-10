@@ -1,6 +1,10 @@
 import type { Batch, DatasetManifest, DatasetSummary } from '../types/dataset';
-import { pickRandomIndex } from '../utils/random';
-import { readLastBatchIndex, saveLastBatchIndex } from '../utils/storage';
+import { shuffleRandom } from '../utils/random';
+import {
+  getBatchDrawManifestKey,
+  readBatchDrawState,
+  saveBatchDrawState
+} from '../utils/storage';
 import { getJson } from './serverApi';
 
 let manifestPromise: Promise<DatasetManifest> | undefined;
@@ -80,10 +84,44 @@ export async function getBatch(batchId: string): Promise<Batch | undefined> {
   return batches.find((batch) => batch.batchId === batchId);
 }
 
-export async function getRandomBatch(): Promise<Batch> {
+function buildRandomQueue(batches: Batch[], lastBatchId?: string): string[] {
+  const queue = shuffleRandom(batches.map((batch) => batch.batchId));
+  if (queue.length > 1 && lastBatchId && queue[0] === lastBatchId) {
+    [queue[0], queue[1]] = [queue[1], queue[0]];
+  }
+  return queue;
+}
+
+function getManifestQueueKey(batches: Batch[]): string {
+  return getBatchDrawManifestKey(
+    batches.map((batch) => `${batch.batchId}:${batch.samples.map((sample) => sample.sampleId).join(',')}`)
+  );
+}
+
+export async function getRandomBatch(excludedBatchIds?: Iterable<string>): Promise<Batch> {
   const batches = await getBatches();
-  const last = readLastBatchIndex();
-  const index = pickRandomIndex(batches.length, last);
-  saveLastBatchIndex(index);
-  return batches[index];
+  const manifestKey = getManifestQueueKey(batches);
+  const state = readBatchDrawState(manifestKey);
+  const batchById = new Map(batches.map((batch) => [batch.batchId, batch]));
+  const excluded = new Set(excludedBatchIds ?? []);
+  let queue = state.queue.filter((batchId) => batchById.has(batchId) && !excluded.has(batchId));
+
+  if (queue.length === 0) {
+    const availableBatches = batches.filter((batch) => !excluded.has(batch.batchId));
+    queue = buildRandomQueue(availableBatches.length > 0 ? availableBatches : batches, state.lastBatchId);
+  }
+
+  const selectedBatchId = queue.shift();
+  const selected = selectedBatchId ? batchById.get(selectedBatchId) : undefined;
+  if (!selected) throw new Error('真实数据集 manifest 中没有可评测批次。');
+
+  saveBatchDrawState({
+    manifestKey,
+    queue,
+    lastBatchId: selected.batchId,
+    cycle: queue.length === 0 ? state.cycle + 1 : state.cycle,
+    updatedAt: new Date().toISOString()
+  });
+
+  return selected;
 }

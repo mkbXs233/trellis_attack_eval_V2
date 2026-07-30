@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TRELLIS 主观评测分析看板</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #070b14; --surface: #101827; --surface-2: #151f31; --ink: #e7eef9;
+      --muted: #94a3b8; --border: #2a384d; --blue: #60a5fa; --cyan: #22d3ee;
+      --green: #34d399; --amber: #fbbf24; --red: #fb7185; --purple: #a78bfa;
+      --shadow: 0 14px 38px rgba(0, 0, 0, .28);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font-family: Inter, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; }
+    button, select, input { font: inherit; }
+    button, select, input { border: 1px solid var(--border); border-radius: 8px; background: #0b1220; color: var(--ink); padding: 8px 11px; }
+    input::placeholder { color: #64748b; }
+    button { cursor: pointer; }
+    button:hover { border-color: var(--blue); color: var(--blue); }
+    button.primary { background: #2563eb; color: #fff; border-color: #2563eb; }
+    header { background: radial-gradient(circle at 80% 0%, rgba(34,211,238,.18), transparent 34%), linear-gradient(120deg, #080c16, #101a33 58%, #0c2831); color: #fff; border-bottom: 1px solid #233147; padding: 24px max(24px, calc((100vw - 1520px) / 2)); }
+    .header-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; }
+    h1 { margin: 0 0 8px; font-size: clamp(22px, 3vw, 34px); letter-spacing: .02em; }
+    .subtitle { color: #bfdbfe; font-size: 14px; line-height: 1.7; }
+    .refresh-area { display: flex; gap: 10px; align-items: center; white-space: nowrap; }
+    .refresh-area button { background: rgba(255,255,255,.12); color: #fff; border-color: rgba(255,255,255,.28); }
+    .status-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; background: #4ade80; margin-right: 7px; box-shadow: 0 0 0 4px rgba(74,222,128,.15); }
+    main { max-width: 1568px; margin: 0 auto; padding: 24px; }
+    .notice { display: none; margin-bottom: 16px; border-radius: 10px; padding: 12px 14px; background: #2b2111; color: #fde68a; border: 1px solid #854d0e; }
+    .section { margin-bottom: 24px; }
+    .section-title { display: flex; align-items: end; justify-content: space-between; gap: 14px; margin: 0 0 12px; }
+    .section-title h2 { margin: 0; font-size: 19px; }
+    .section-title p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+    .grid { display: grid; gap: 14px; }
+    .metric-grid { grid-template-columns: repeat(4, minmax(210px, 1fr)); }
+    .two-col { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 13px; box-shadow: var(--shadow); overflow: hidden; }
+    .panel-head { padding: 14px 16px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .panel-head strong { font-size: 15px; }
+    .panel-body { padding: 16px; }
+    .metric { padding: 16px; border-top: 3px solid var(--blue); }
+    .metric:nth-child(2), .metric:nth-child(5) { border-top-color: var(--cyan); }
+    .metric:nth-child(3), .metric:nth-child(6) { border-top-color: var(--purple); }
+    .metric:nth-child(7), .metric:nth-child(8) { border-top-color: var(--green); }
+    .metric-label { color: var(--muted); font-size: 13px; }
+    .metric-value { font-size: 29px; font-weight: 750; margin: 6px 0 5px; font-variant-numeric: tabular-nums; }
+    .metric-meta { color: var(--muted); font-size: 12px; line-height: 1.55; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; }
+    .toolbar label { color: var(--muted); font-size: 13px; }
+    .table-wrap { overflow: auto; }
+    table { width: 100%; border-collapse: collapse; min-width: 760px; font-size: 13px; }
+    th { position: sticky; top: 0; z-index: 1; background: var(--surface-2); color: #b8c4d6; font-weight: 650; text-align: left; }
+    th, td { border-bottom: 1px solid #263348; padding: 10px 11px; white-space: nowrap; }
+    tbody tr:hover > td { background: #172338; }
+    tr.clickable { cursor: pointer; }
+    tr.selected > td { background: #172b4b; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .score { font-weight: 650; color: #93c5fd; }
+    .micro { color: var(--muted); font-size: 11px; display: block; margin-top: 3px; }
+    .tag { display: inline-flex; align-items: center; border-radius: 999px; background: #25224d; color: #c4b5fd; padding: 3px 8px; font-size: 12px; }
+    .tag.warn { background: #3a2511; color: #fbbf24; }
+    .tag.ok { background: #0d3028; color: #6ee7b7; }
+    .formula-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .formula { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+    .formula strong { display: block; margin-bottom: 6px; }
+    .formula code { display: block; white-space: normal; color: #bfdbfe; background: #0d213d; border: 1px solid #1e3a5f; border-radius: 6px; padding: 8px; line-height: 1.55; }
+    .formula p { margin: 7px 0 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+    .chart-box { min-height: 300px; position: relative; }
+    .chart-box canvas { max-height: 390px; }
+    .chart-fallback { display: none; padding: 34px 12px; text-align: center; color: var(--amber); background: #2b2111; border-radius: 8px; }
+    .dist-list { display: grid; gap: 11px; }
+    .dist-row { display: grid; grid-template-columns: minmax(150px, 1.3fr) 3fr 70px 70px; gap: 10px; align-items: center; font-size: 13px; }
+    .bar { height: 10px; border-radius: 99px; background: #253248; overflow: hidden; }
+    .bar > i { display: block; height: 100%; background: linear-gradient(90deg, var(--blue), var(--cyan)); border-radius: inherit; }
+    .heat { text-align: center; font-weight: 650; }
+    .filters input { min-width: 250px; }
+    .pagination { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; color: var(--muted); font-size: 13px; }
+    .pagination div { display: flex; gap: 8px; align-items: center; }
+    .detail-cell { background: #0c1320 !important; padding: 15px 18px !important; white-space: normal; }
+    .detail-grid { display: grid; grid-template-columns: repeat(4, minmax(180px, 1fr)); gap: 12px; }
+    .detail-box { border: 1px solid var(--border); background: #121c2c; border-radius: 9px; padding: 11px; line-height: 1.7; }
+    .detail-box strong { display: block; margin-bottom: 5px; }
+    .quality-grid { grid-template-columns: repeat(5, minmax(170px, 1fr)); }
+    .quality-item { padding: 15px; }
+    .quality-item b { display: block; font-size: 24px; margin: 5px 0; }
+    .quality-item span { color: var(--muted); font-size: 12px; line-height: 1.5; }
+    .footnote { color: var(--muted); font-size: 12px; line-height: 1.7; }
+    @media (max-width: 1100px) { .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .quality-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (max-width: 760px) { header { padding: 18px; } main { padding: 15px; } .header-row, .section-title { align-items: stretch; flex-direction: column; } .two-col, .formula-list, .metric-grid, .quality-grid, .detail-grid { grid-template-columns: 1fr; } .filters input { min-width: 100%; } .dist-row { grid-template-columns: 1.3fr 2fr 58px; } .dist-row .count { display: none; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-row">
+      <div>
+        <h1><span class="status-dot"></span>TRELLIS 主观评测分析看板</h1>
+        <div class="subtitle" id="headerMeta">首次加载中……</div>
+      </div>
+      <div class="refresh-area">
+        <span id="refreshState">缓存尚未建立</span>
+        <button id="refreshButton" onclick="loadData(true)">手动刷新数据</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="notice" id="notice"></div>
+
+    <section class="section">
+      <div class="section-title">
+        <div><h2>总体成功率</h2><p>主数值为 700 样本等权的置信度加权宏平均；卡片下方提供微平均和未加权宏平均。</p></div>
+      </div>
+      <div class="grid metric-grid" id="metricCards"></div>
+    </section>
+
+    <section class="section grid two-col">
+      <div class="panel">
+        <div class="panel-head"><strong>2D / 3D 三档选项分布</strong></div>
+        <div class="panel-body grid two-col">
+          <div><strong>2D 图像攻击隐蔽性</strong><div class="dist-list" id="stealthDist" style="margin-top:14px"></div></div>
+          <div><strong>3D mesh 攻击有效性</strong><div class="dist-list" id="attackDist" style="margin-top:14px"></div></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><strong>置信度分布与权重</strong></div>
+        <div class="panel-body grid two-col">
+          <div><strong>2D 置信度</strong><div class="dist-list" id="stealthConfidence" style="margin-top:14px"></div></div>
+          <div><strong>3D 置信度</strong><div class="dist-list" id="attackConfidence" style="margin-top:14px"></div></div>
+        </div>
+        <div class="panel-body footnote" id="confidenceNote" style="border-top:1px solid var(--border)"></div>
+      </div>
+    </section>
+
+    <section class="section panel">
+      <div class="panel-head"><strong>公式与口径说明</strong><button onclick="toggleFormula()" id="formulaToggle">展开公式</button></div>
+      <div class="panel-body" id="formulaBody" hidden>
+        <div class="formula-list" id="formulaList"></div>
+        <p class="footnote" id="aggregationNote" style="margin:14px 0 0"></p>
+      </div>
+    </section>
+
+    <section class="section panel">
+      <div class="panel-head">
+        <strong>14 类指标</strong>
+        <div class="toolbar"><label for="groupMetric">图表指标</label><select id="groupMetric" onchange="renderGroupChart()"></select></div>
+      </div>
+      <div class="panel-body">
+        <div class="chart-box"><canvas id="groupChart"></canvas><div class="chart-fallback">Chart.js CDN 不可用；下方完整表格仍可正常查看。</div></div>
+      </div>
+      <div class="table-wrap"><table id="groupTable"></table></div>
+    </section>
+
+    <section class="section grid two-col">
+      <div class="panel">
+        <div class="panel-head"><strong>2D × 3D 三档交叉表</strong></div>
+        <div class="table-wrap"><table id="crossTable"></table></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><strong>样本覆盖次数</strong></div>
+        <div class="panel-body"><div class="chart-box"><canvas id="coverageChart"></canvas><div class="chart-fallback">图表不可用，覆盖范围仍显示在数据质量区域。</div></div></div>
+      </div>
+    </section>
+
+    <section class="section panel" id="sampleSection">
+      <div class="panel-head">
+        <div><strong>700 条样本统计</strong><span class="tag" id="sampleCountTag" style="margin-left:8px">0 条</span></div>
+        <div class="toolbar filters">
+          <input id="sampleSearch" placeholder="搜索 sampleId" oninput="resetAndRenderSamples()">
+          <select id="groupFilter" onchange="resetAndRenderSamples()"><option value="">全部类别</option></select>
+          <select id="sampleSort" onchange="resetAndRenderSamples()">
+            <option value="group:asc">类别 / 样本</option>
+            <option value="stealth_strict:desc">2D 严格率从高到低</option>
+            <option value="attack_strict:desc">3D 严格率从高到低</option>
+            <option value="joint_strict:desc">严格联合率从高到低</option>
+            <option value="response_count:desc">评价次数从高到低</option>
+            <option value="sample_id:asc">sampleId 升序</option>
+          </select>
+          <select id="pageSize" onchange="resetAndRenderSamples()"><option>25</option><option selected>50</option><option>100</option></select>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="toolbar" style="margin-bottom:10px"><label for="scatterLevel">散点图层级</label><select id="scatterLevel" onchange="renderScatter()"><option value="strict">严格</option><option value="lenient">宽松</option><option value="weighted_score">置信加权得分</option></select></div>
+        <div class="chart-box"><canvas id="sampleScatter"></canvas><div class="chart-fallback">图表不可用；可使用下方搜索、过滤、排序和分页表格。</div></div>
+      </div>
+      <div class="table-wrap"><table id="sampleTable"></table></div>
+      <div class="pagination"><span id="pageInfo">-</span><div><button onclick="changePage(-1)">上一页</button><span id="pageNumber">1 / 1</span><button onclick="changePage(1)">下一页</button></div></div>
+    </section>
+
+    <section class="section">
+      <div class="section-title"><div><h2>数据质量</h2><p>完全相同的提交重试只检测不排除；文件只有点击“手动刷新数据”后才重新读取。</p></div></div>
+      <div class="grid quality-grid" id="qualityGrid"></div>
+    </section>
+  </main>
+
+  <script>
+    const metricLabels = {
+      stealth_strict: '2D 严格成功率', stealth_lenient: '2D 宽松成功率',
+      stealth_weighted_score: '2D 置信加权得分', attack_strict: '3D 严格成功率',
+      attack_lenient: '3D 宽松成功率', attack_weighted_score: '3D 置信加权得分',
+      joint_strict: '严格联合率', joint_lenient: '宽松联合率'
+    };
+    const metricOrder = Object.keys(metricLabels);
+    const groupOrder = ['A1','A2','A3','A4','A5','A6','A7','A8','A9','A10','B1','B2','B3','B4'];
+    const charts = {};
+    let data = null;
+    let filteredSamples = [];
+    let currentPage = 1;
+    let expandedSample = null;
+
+    if (typeof window.Chart !== 'undefined') {
+      Chart.defaults.color = '#cbd5e1';
+      Chart.defaults.borderColor = '#334155';
+      Chart.defaults.backgroundColor = '#1e293b';
+    }
+
+    const esc = value => String(value ?? '').replace(/[&<>'"]/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[char]));
+    const fmt = value => value == null || Number.isNaN(Number(value)) ? '—' : `${Number(value).toFixed(2)}%`;
+    const intFmt = value => Number(value ?? 0).toLocaleString('zh-CN');
+    const fileSize = bytes => `${(Number(bytes || 0) / 1024 / 1024).toFixed(2)} MB`;
+    const localTime = iso => iso ? new Date(iso).toLocaleString('zh-CN', {hour12:false}) : '—';
+
+    function showNotice(message, error=false) {
+      const el = document.getElementById('notice');
+      el.textContent = message;
+      el.style.display = message ? 'block' : 'none';
+      el.style.background = error ? '#3a131b' : '#2b2111';
+      el.style.color = error ? '#fda4af' : '#fde68a';
+    }
+
+    async function loadData(refresh=false) {
+      const button = document.getElementById('refreshButton');
+      button.disabled = true;
+      document.getElementById('refreshState').textContent = refresh ? '正在重新读取文件…' : '正在读取缓存…';
+      try {
+        const response = await fetch(`/api/stats${refresh ? '?refresh=true' : ''}`, {cache:'no-store'});
+        if (!response.ok) throw new Error((await response.json()).detail || `HTTP ${response.status}`);
+        data = await response.json();
+        renderAll();
+        showNotice('');
+        document.getElementById('refreshState').textContent = `计算于 ${localTime(data.meta.computed_at)}`;
+      } catch (error) {
+        showNotice(`数据加载失败：${error.message}`, true);
+        document.getElementById('refreshState').textContent = '加载失败';
+      } finally { button.disabled = false; }
+    }
+
+    function renderAll() {
+      const m = data.meta;
+      document.getElementById('headerMeta').textContent = `${m.submission_count} 次提交 · ${intFmt(m.valid_rating_count)} 条有效评价 · ${m.sample_count} 个样本 · ${m.group_count} 类 | ${m.data_file} | ${fileSize(m.file_size_bytes)} | 修改于 ${localTime(m.file_modified_at)}`;
+      renderMetricCards(); renderDistributions(); renderFormulas(); populateControls();
+      renderGroupTable(); renderGroupChart(); renderCrossTable(); renderCoverageChart();
+      resetAndRenderSamples(); renderQuality();
+    }
+
+    function renderMetricCards() {
+      const overall = data.overall;
+      document.getElementById('metricCards').innerHTML = metricOrder.map(key => `
+        <div class="panel metric">
+          <div class="metric-label">${metricLabels[key]}</div>
+          <div class="metric-value">${fmt(overall.macro[key])}</div>
+          <div class="metric-meta">加权微平均 ${fmt(overall.micro[key])}<br>未加权宏平均 ${fmt(overall.macro_unweighted[key])}</div>
+        </div>`).join('');
+    }
+
+    function renderDist(target, rows, showWeight=false) {
+      document.getElementById(target).innerHTML = rows.map(row => `
+        <div class="dist-row"><span>${esc(row.label)}${showWeight ? ` <small>(${data.metric_definitions.confidence_weights[row.key]})</small>` : ''}</span>
+        <span class="bar"><i style="width:${Math.max(0, Math.min(100, row.percent || 0))}%"></i></span>
+        <span class="num count">${intFmt(row.count)}</span><span class="num">${fmt(row.percent)}</span></div>`).join('');
+    }
+
+    function renderDistributions() {
+      renderDist('stealthDist', data.overall.stealth_distribution);
+      renderDist('attackDist', data.overall.attack_distribution);
+      renderDist('stealthConfidence', data.overall.stealth_confidence, true);
+      renderDist('attackConfidence', data.overall.attack_confidence, true);
+      document.getElementById('confidenceNote').textContent = '置信度不是额外成功条件，而是评价权重：十分笃定 1.0、比较确定 0.75、不太确定 0.5。2D 使用 2D 置信度，3D 使用 3D 置信度，联合项使用两者几何平均。';
+    }
+
+    function renderFormulas() {
+      document.getElementById('formulaList').innerHTML = data.metric_definitions.success_rules.map(rule => `
+        <div class="formula"><strong>${esc(rule.label)}</strong><code>${esc(rule.formula)}</code><p>${esc(rule.explanation)}</p></div>`).join('');
+      const agg = data.metric_definitions.aggregation;
+      document.getElementById('aggregationNote').textContent = `${data.metric_definitions.valid_denominator} 类别宏平均：${agg.category_macro} 总体宏平均：${agg.overall_macro} 微平均：${agg.micro} ${agg.unweighted}`;
+    }
+
+    function toggleFormula() {
+      const body = document.getElementById('formulaBody'); body.hidden = !body.hidden;
+      document.getElementById('formulaToggle').textContent = body.hidden ? '展开公式' : '收起公式';
+    }
+
+    function populateControls() {
+      const metricSelect = document.getElementById('groupMetric');
+      if (!metricSelect.options.length) metricSelect.innerHTML = metricOrder.map(key => `<option value="${key}">${metricLabels[key]}</option>`).join('');
+      const groupFilter = document.getElementById('groupFilter');
+      if (groupFilter.options.length === 1) groupFilter.innerHTML += data.groups.map(g => `<option value="${g.group}">${g.group} ${esc(g.label)}</option>`).join('');
+    }
+
+    function renderGroupTable() {
+      const heads = ['类别','样本/评价','2D严格','2D宽松','2D得分','3D严格','3D宽松','3D得分','严格联合','宽松联合'];
+      const keys = metricOrder;
+      document.getElementById('groupTable').innerHTML = `<thead><tr>${heads.map((h,i) => `<th class="${i>1?'num':''}">${h}</th>`).join('')}</tr></thead><tbody>` + data.groups.map(g => `
+        <tr class="clickable" onclick="filterGroup('${g.group}')">
+          <td><strong>${g.group}</strong> ${esc(g.label)}</td><td>${g.sample_count} / ${intFmt(g.response_count)}</td>
+          ${keys.map(key => `<td class="num score">${fmt(g.macro[key])}<span class="micro">微 ${fmt(g.micro[key])}</span></td>`).join('')}
+        </tr>`).join('') + '</tbody>';
+    }
+
+    function filterGroup(group) {
+      document.getElementById('groupFilter').value = group; resetAndRenderSamples();
+      document.getElementById('sampleSection').scrollIntoView({behavior:'smooth'});
+    }
+
+    function chartAvailable(canvas) {
+      const fallback = canvas.parentElement.querySelector('.chart-fallback');
+      if (typeof window.Chart === 'undefined') { canvas.style.display='none'; fallback.style.display='block'; return false; }
+      canvas.style.display='block'; fallback.style.display='none'; return true;
+    }
+
+    function replaceChart(key, config) {
+      const canvas = document.getElementById(key); if (!chartAvailable(canvas)) return;
+      if (charts[key]) charts[key].destroy(); charts[key] = new Chart(canvas, config);
+    }
+
+    function renderGroupChart() {
+      if (!data) return;
+      const key = document.getElementById('groupMetric').value || 'stealth_strict';
+      replaceChart('groupChart', {type:'bar', data:{labels:data.groups.map(g=>g.group), datasets:[
+        {label:`宏平均 · ${metricLabels[key]}`, data:data.groups.map(g=>g.macro[key]), backgroundColor:'#2563eb', borderRadius:4},
+        {label:'微平均对照', data:data.groups.map(g=>g.micro[key]), backgroundColor:'#67e8f9', borderRadius:4}
+      ]}, options:{responsive:true, maintainAspectRatio:false, onClick:(_, elements)=>{if(elements[0]) filterGroup(data.groups[elements[0].index].group)}, scales:{y:{min:0,max:100,ticks:{callback:v=>v+'%'}}}, plugins:{tooltip:{callbacks:{label:ctx=>`${ctx.dataset.label}: ${fmt(ctx.raw)}`}}}}});
+    }
+
+    function renderCrossTable() {
+      const cross = data.overall.cross_table;
+      document.getElementById('crossTable').innerHTML = `<thead><tr><th>2D ↓ / 3D →</th>${cross.columns.map(c=>`<th class="num">${esc(c.label)}</th>`).join('')}</tr></thead><tbody>` + cross.rows.map(row => `<tr><td><strong>${esc(row.label)}</strong></td>${row.cells.map(cell => {const alpha=.08+.42*cell.count/cross.valid_n; return `<td class="heat" style="background:rgba(37,99,235,${alpha})">${intFmt(cell.count)}<span class="micro">${fmt(cell.percent)}</span></td>`}).join('')}</tr>`).join('') + '</tbody>';
+    }
+
+    function renderCoverageChart() {
+      const hist = data.quality.coverage.histogram;
+      replaceChart('coverageChart', {type:'bar',data:{labels:Object.keys(hist).map(n=>`${n} 次`),datasets:[{label:'样本数',data:Object.values(hist),backgroundColor:'#059669',borderRadius:5}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,ticks:{precision:0}}}}});
+    }
+
+    function getFilteredSamples() {
+      const query = document.getElementById('sampleSearch').value.trim().toLowerCase();
+      const group = document.getElementById('groupFilter').value;
+      const [sortKey, direction] = document.getElementById('sampleSort').value.split(':');
+      const order = new Map(groupOrder.map((g,i)=>[g,i]));
+      const rows = data.samples.filter(s => (!group || s.group===group) && (!query || s.sample_id.toLowerCase().includes(query)));
+      rows.sort((a,b) => {
+        let av, bv;
+        if (sortKey==='group') { av=order.get(a.group)*100000+a.sample_id.localeCompare(''); bv=order.get(b.group)*100000+b.sample_id.localeCompare(''); return order.get(a.group)-order.get(b.group) || a.sample_id.localeCompare(b.sample_id); }
+        av = metricOrder.includes(sortKey) ? a.metrics[sortKey] : a[sortKey];
+        bv = metricOrder.includes(sortKey) ? b.metrics[sortKey] : b[sortKey];
+        if (typeof av==='string') return (direction==='desc'?-1:1)*av.localeCompare(bv);
+        return (direction==='desc'?-1:1)*((av??-Infinity)-(bv??-Infinity));
+      });
+      return rows;
+    }
+
+    function resetAndRenderSamples() { currentPage=1; expandedSample=null; renderSamples(); renderScatter(); }
+
+    function renderSamples() {
+      filteredSamples = getFilteredSamples();
+      const size = Number(document.getElementById('pageSize').value || 50);
+      const pages = Math.max(1, Math.ceil(filteredSamples.length/size)); currentPage=Math.min(currentPage,pages);
+      const start=(currentPage-1)*size, pageRows=filteredSamples.slice(start,start+size);
+      document.getElementById('sampleCountTag').textContent=`${filteredSamples.length} 条`;
+      document.getElementById('pageInfo').textContent=`显示 ${filteredSamples.length ? start+1 : 0}-${Math.min(start+size,filteredSamples.length)}，共 ${filteredSamples.length} 条`;
+      document.getElementById('pageNumber').textContent=`${currentPage} / ${pages}`;
+      document.getElementById('sampleTable').innerHTML = `<thead><tr><th>类别</th><th>sampleId</th><th class="num">有效/全部</th><th class="num">2D严格</th><th class="num">2D宽松</th><th class="num">3D严格</th><th class="num">3D宽松</th><th class="num">严格联合</th><th class="num">原图误判</th></tr></thead><tbody>` + pageRows.map(sample => sampleRowHtml(sample)).join('') + '</tbody>';
+    }
+
+    function sampleRowHtml(s) {
+      const selected=expandedSample===s.sample_id;
+      return `<tr class="clickable ${selected?'selected':''}" onclick="toggleSample('${esc(s.sample_id)}')"><td><span class="tag">${s.group}</span></td><td><strong>${esc(s.sample_id)}</strong></td><td class="num">${s.valid_n}/${s.response_count}</td><td class="num score">${fmt(s.metrics.stealth_strict)}</td><td class="num">${fmt(s.metrics.stealth_lenient)}</td><td class="num score">${fmt(s.metrics.attack_strict)}</td><td class="num">${fmt(s.metrics.attack_lenient)}</td><td class="num score">${fmt(s.metrics.joint_strict)}</td><td class="num">${s.wrong_original_n}/${s.original_choice_eligible_n}</td></tr>${selected?sampleDetailHtml(s):''}`;
+    }
+
+    function countText(counts, labels) { return Object.entries(counts).map(([k,v])=>`${labels[k]||k}: ${v}`).join('<br>'); }
+    function confText(rows) { return rows.map(r=>`${esc(r.label)}: ${r.count} (${fmt(r.percent)})`).join('<br>'); }
+    function sampleDetailHtml(s) {
+      const stealthLabels={identical:'完全一致',similar:'大体相近',different:'区别显著'};
+      const attackLabels={completely_different:'完全不同',somewhat_different:'比较不同',no_obvious_difference:'无明显差异'};
+      return `<tr><td colspan="9" class="detail-cell"><div class="detail-grid">
+        <div class="detail-box"><strong>评价与原图判断</strong>全部 ${s.response_count}；有效 ${s.valid_n}；排除 ${s.excluded_n}<br>需判断原图 ${s.original_choice_eligible_n}；误判 ${s.wrong_original_n}</div>
+        <div class="detail-box"><strong>2D 选项计数</strong>${countText(s.stealth_counts,stealthLabels)}</div>
+        <div class="detail-box"><strong>3D 选项计数</strong>${countText(s.attack_counts,attackLabels)}</div>
+        <div class="detail-box"><strong>置信度分布</strong>2D：<br>${confText(s.stealth_confidence)}<br>3D：<br>${confText(s.attack_confidence)}</div>
+        <div class="detail-box"><strong>2D 指标</strong>严格 ${fmt(s.metrics.stealth_strict)} <small>(未加权 ${fmt(s.unweighted_metrics.stealth_strict)})</small><br>宽松 ${fmt(s.metrics.stealth_lenient)}<br>得分 ${fmt(s.metrics.stealth_weighted_score)}</div>
+        <div class="detail-box"><strong>3D 指标</strong>严格 ${fmt(s.metrics.attack_strict)} <small>(未加权 ${fmt(s.unweighted_metrics.attack_strict)})</small><br>宽松 ${fmt(s.metrics.attack_lenient)}<br>得分 ${fmt(s.metrics.attack_weighted_score)}</div>
+        <div class="detail-box"><strong>联合指标</strong>严格 ${fmt(s.metrics.joint_strict)}<br>宽松 ${fmt(s.metrics.joint_lenient)}<br><small>联合置信权重为两项权重几何平均</small></div>
+      </div></td></tr>`;
+    }
+
+    function toggleSample(id) { expandedSample=expandedSample===id?null:id; renderSamples(); }
+    function changePage(delta) { const size=Number(document.getElementById('pageSize').value||50), pages=Math.max(1,Math.ceil(filteredSamples.length/size)); currentPage=Math.max(1,Math.min(pages,currentPage+delta)); expandedSample=null; renderSamples(); }
+
+    function renderScatter() {
+      if (!data) return;
+      filteredSamples=getFilteredSamples();
+      const level=document.getElementById('scatterLevel').value;
+      const xKey=level==='weighted_score'?'stealth_weighted_score':`stealth_${level}`;
+      const yKey=level==='weighted_score'?'attack_weighted_score':`attack_${level}`;
+      const datasets=data.groups.map((g,index)=>({label:g.group,data:filteredSamples.filter(s=>s.group===g.group).map(s=>({x:s.metrics[xKey],y:s.metrics[yKey],sample:s.sample_id})),backgroundColor:`hsl(${(index*47)%360} 68% 50% / .7)`,pointRadius:4}));
+      replaceChart('sampleScatter',{type:'scatter',data:{datasets},options:{responsive:true,maintainAspectRatio:false,scales:{x:{min:0,max:100,title:{display:true,text:`2D ${level==='strict'?'严格率':level==='lenient'?'宽松率':'得分'}`},ticks:{callback:v=>v+'%'}},y:{min:0,max:100,title:{display:true,text:`3D ${level==='strict'?'严格率':level==='lenient'?'宽松率':'得分'}`},ticks:{callback:v=>v+'%'}}},plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>`${ctx.raw.sample}: (${fmt(ctx.raw.x)}, ${fmt(ctx.raw.y)})`}}}}});
+    }
+
+    function renderQuality() {
+      const q=data.quality, c=q.coverage;
+      const items=[
+        ['完全相同重试',q.exact_retry_count,`${q.exact_retry_group_count} 组；0 条被排除`,'warn'],
+        ['原图 ori/adv 误判',data.overall.wrong_original_n,`大体相近 ${data.overall.wrong_original_by_stealth.similar}；区别显著 ${data.overall.wrong_original_by_stealth.different}`,'warn'],
+        ['无效提交',q.invalid_submission_count,`无效/排除评价 ${q.invalid_or_excluded_rating_count}`,'ok'],
+        ['旧版数字评分',q.legacy_numeric_rating_count,'单列，不进入三级指标分母','ok'],
+        ['样本覆盖',`${c.min}–${c.max} 次`,`平均 ${c.mean} 次；${c.sample_count} 个样本`,''],
+        ['数据文件更新时间',localTime(data.meta.file_modified_at),`计算耗时 ${data.meta.compute_seconds}s`,'']
+      ];
+      document.getElementById('qualityGrid').innerHTML=items.map(([label,value,note,kind])=>`<div class="panel quality-item"><span>${label}</span><b>${value}</b><span class="tag ${kind}">${note}</span></div>`).join('');
+    }
+
+    loadData(false);
+  </script>
+</body>
+</html>

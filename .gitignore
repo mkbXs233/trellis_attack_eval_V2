@@ -24,6 +24,8 @@ cdn-assets*.json
 *.manifest.json
 
 # Local caches
+__pycache__/
+*.py[cod]
 .vite/
 .vite-temp/
 .cache/

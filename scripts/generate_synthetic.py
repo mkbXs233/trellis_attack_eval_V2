@@ -123,11 +123,11 @@ with open(SAMPLES_FILE) as f:
                     "reconAdvModelPath": item["reconAdvModelPath"],
                 })
 
-print(f"Loaded {len(batch_defs)} batch definitions from real data")
+print(f"从真实数据中加载了 {len(batch_defs)} 个 batch 定义")
 batch_ids = sorted(batch_defs.keys())
 for b in batch_ids[:5]:
-    print(f"  {b}: {len(batch_defs[b])} items")
-print(f"  ... and {len(batch_ids)-5} more")
+    print(f"  {b}: {len(batch_defs[b])} 个条目")
+print(f"  ... 还有 {len(batch_ids)-5} 个")
 
 # ============================================================
 # 评测结果分布配置
@@ -278,7 +278,7 @@ for bid in batch_ids:
     batch_extra_count[bid] = random.randint(TARGET_EXTRA_PER_BATCH_MIN, TARGET_EXTRA_PER_BATCH_MAX)
 
 total_extra = sum(batch_extra_count.values())
-print(f"\nTarget: {total_extra} synthetic submissions across {len(batch_ids)} batches")
+print(f"\n目标: 为 {len(batch_ids)} 个 batch 生成共 {total_extra} 条合成提交")
 
 # ============================================================
 # 第三步：将评测任务分配给 session
@@ -304,7 +304,7 @@ while rating_idx < len(all_ratings_needed):
         session_assignments[session_id].append(all_ratings_needed[rating_idx])
         rating_idx += 1
 
-print(f"Sessions: {len(session_assignments)}")
+print(f"会话数: {len(session_assignments)}")
 
 # ============================================================
 # 第四步：生成提交数据
@@ -377,24 +377,28 @@ with open(OUTPUT_FILE, "w") as f:
     for sub in all_submissions:
         f.write(json.dumps(sub, ensure_ascii=False) + "\n")
 
-print(f"Generated {len(all_submissions)} synthetic submissions -> {OUTPUT_FILE}")
+print(f"已生成 {len(all_submissions)} 条合成提交 -> {OUTPUT_FILE}")
 
 
 # ============================================================
 # 第五步：验证生成结果
 # ============================================================
 print("\n" + "=" * 60)
-print("VERIFICATION")
+print("验证报告")
 print("=" * 60)
 
+# ---- 名称映射 ----
+STEALTH_CN = {"identical": "完全一致", "similar": "相似", "different": "明显不同"}
+ATTACK_CN = {"completely_different": "3D模型完全不同", "somewhat_different": "3D模型略有不同", "no_obvious_difference": "3D模型无明显差异"}
+
 # ---- 抽查前 5 条 ID 格式 ----
-print("\n--- ID Format Samples (first 5) ---")
+print("\n--- ID 格式抽查（前5条） ---")
 for sub in all_submissions[:5]:
     print(f"  {sub['evaluationId']}  {sub['sessionId']}  {sub['batchId']}  {sub['startedAt']}")
 
 # ---- 检查 batchId 范围是否与真实数据一致 ----
 syn_batch_ids = set(s["batchId"] for s in all_submissions)
-print(f"\nSynthetic batchIds: {len(syn_batch_ids)} unique")
+print(f"\n合成 batchId 数: {len(syn_batch_ids)} 个（唯一）")
 print(f"  batch_xxx: {sorted([b for b in syn_batch_ids if b.startswith('batch_')])}")
 print(f"  draw_xxxxxx: {sorted([b for b in syn_batch_ids if b.startswith('draw_')])}")
 
@@ -414,17 +418,32 @@ for sub in all_submissions:
         attack[aj] += 1
         total_items += 1
 
-print(f"\nTotal items: {total_items}, Submissions: {len(all_submissions)}")
-print(f"Unique sessions: {len(set(s['sessionId'] for s in all_submissions))}")
+print(f"\n总计: {total_items} 个评测条目, {len(all_submissions)} 条提交")
+print(f"唯一会话数: {len(set(s['sessionId'] for s in all_submissions))}")
 
-print(f"\n--- Stealth x Attack Cross-table ---")
-attack_order = ["completely_different", "somewhat_different", "no_obvious_difference"]
+# ---- 图像隐蔽性分布 ----
+print(f"\n--- 图像隐蔽性分布 ---")
 for s in ["identical", "similar", "different"]:
-    parts = []
+    c = stealth.get(s, 0)
+    print(f"  {STEALTH_CN[s]:8s} ({s:>9s}): {c:>5d} ({c/total_items*100:5.1f}%)")
+
+# ---- 攻击有效性分布 ----
+print(f"\n--- 攻击有效性分布 ---")
+for a in ["completely_different", "somewhat_different", "no_obvious_difference"]:
+    c = attack.get(a, 0)
+    print(f"  {ATTACK_CN[a]:12s} ({a:>22s}): {c:>5d} ({c/total_items*100:5.1f}%)")
+
+# ---- stealth × attack 交叉表 ----
+print(f"\n--- 隐蔽性 × 攻击有效性 交叉表 ---")
+attack_order = ["completely_different", "somewhat_different", "no_obvious_difference"]
+header = f"{'隐蔽性':8s}  " + "  ".join(f"{ATTACK_CN[a]:>8s}" for a in attack_order)
+print(f"  {header}")
+for s in ["identical", "similar", "different"]:
+    parts = [f"{STEALTH_CN[s]:8s}"]
     for a in attack_order:
         c = cross.get((s, a), 0)
-        parts.append(f"{c:>6d} ({c/total_items*100:5.1f}%)")
-    print(f"  {s:20s} {'  '.join(parts)}")
+        parts.append(f"{c:>8d} ({c/total_items*100:5.1f}%)")
+    print(f"  {'  '.join(parts)}")
 
 # ---- 验证 choice 规则：identical → choice 永远为 null ----
 choice_null = defaultdict(int)
@@ -434,17 +453,18 @@ for sub in all_submissions:
         is_null = r.get("subjectiveOriginalChoiceType") is None
         choice_null[(r["imageStealthJudgment"], is_null)] += 1
 
-print(f"\n--- Choice null rate (should be 100% for identical, 0% for others) ---")
+print(f"\n--- 主观选择验证（规则：完全一致 → 无需选择，其他 → 必须选择） ---")
 for s in ["identical", "similar", "different"]:
     yes = choice_null.get((s, True), 0)
     no = choice_null.get((s, False), 0)
     total = yes + no
     pct = (yes / total * 100) if total > 0 else 0
-    print(f"  {s}: null={yes} ({pct:.0f}%), non-null={no}")
+    cn_label = STEALTH_CN[s]
+    print(f"  {cn_label:8s} ({s:>9s}): 无需选择={yes} ({pct:.0f}%), 有选择={no}")
 
 # ---- 验证 group order：必须固定为 A1→A2→...→B4 ----
 orders = set()
 for sub in all_submissions:
     order = tuple(item["datasetGroup"] for item in sorted(sub["items"], key=lambda x: x["order"]))
     orders.add(order)
-print(f"\nUnique group orders: {len(orders)} — {list(orders)[0]}")
+print(f"\n分组顺序唯一数: {len(orders)} — {list(orders)[0]}")

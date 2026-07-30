@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TRELLIS 原始选项分布</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --navy: #13324b; --teal: #167c78; --teal-soft: #dff3f0;
+      --blue: #2d6a91; --orange: #d9783d; --ink: #17242e;
+      --muted: #63717d; --line: #dbe3e8; --paper: #fff;
+      --canvas: #f3f6f7; --shadow: 0 12px 34px rgba(17,45,62,.10);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body { margin: 0; background: var(--canvas); color: var(--ink); font-family: Inter, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; }
+    button, input, select { font: inherit; }
+    a { color: inherit; }
+    .hero { background: radial-gradient(circle at 82% 15%, rgba(39,164,153,.28), transparent 26%), linear-gradient(125deg,#102b40,#17445b 58%,#116c69); color: white; padding: 34px max(24px,calc((100vw - 1500px)/2)); border-bottom: 5px solid #e7aa57; }
+    .hero-row { display: flex; justify-content: space-between; gap: 28px; align-items: flex-start; }
+    .eyebrow { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: #9de3dc; font-weight: 700; }
+    h1 { margin: 8px 0 9px; font-size: clamp(27px,4vw,44px); line-height: 1.12; }
+    .subtitle { max-width: 880px; color: #d6e8ee; font-size: 14px; line-height: 1.8; }
+    .hero-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 9px; min-width: 330px; }
+    .button { appearance: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 9px; border: 1px solid rgba(255,255,255,.35); padding: 9px 13px; background: rgba(255,255,255,.11); color: white; text-decoration: none; cursor: pointer; transition: .15s ease; }
+    .button:hover { background: rgba(255,255,255,.2); transform: translateY(-1px); }
+    .button.accent { background: #f1b35e; border-color: #f1b35e; color: #183044; font-weight: 700; }
+    main { max-width: 1548px; margin: 0 auto; padding: 24px; }
+    .status-line { color: var(--muted); font-size: 12px; margin-bottom: 15px; display: flex; gap: 8px; align-items: center; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: #35a67b; box-shadow: 0 0 0 4px rgba(53,166,123,.13); }
+    .notice { background: #fff8e9; border: 1px solid #ead3a3; border-left: 5px solid #d69237; border-radius: 10px; padding: 13px 16px; line-height: 1.75; font-size: 14px; margin-bottom: 20px; }
+    .notice strong { color: #7b4b14; }
+    .grid { display: grid; gap: 15px; }
+    .cards { grid-template-columns: repeat(4,minmax(190px,1fr)); margin-bottom: 24px; }
+    .card, .panel { background: var(--paper); border: 1px solid var(--line); border-radius: 13px; box-shadow: var(--shadow); }
+    .card { padding: 18px; border-top: 4px solid var(--teal); }
+    .card:nth-child(2) { border-top-color: var(--orange); }
+    .card:nth-child(3) { border-top-color: var(--blue); }
+    .card:nth-child(4) { border-top-color: #6c739a; }
+    .card-label { color: var(--muted); font-size: 13px; }
+    .card-value { font-size: 31px; line-height: 1.1; font-weight: 800; margin: 7px 0 5px; font-variant-numeric: tabular-nums; }
+    .card-meta { color: var(--muted); font-size: 12px; }
+    section { margin-bottom: 26px; }
+    .section-head { display: flex; justify-content: space-between; gap: 14px; align-items: flex-end; margin: 0 2px 11px; }
+    h2 { margin: 0; color: var(--navy); font-size: 21px; }
+    .section-head p { margin: 5px 0 0; color: var(--muted); font-size: 13px; }
+    .distribution-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
+    .panel { overflow: hidden; }
+    .panel-head { padding: 14px 17px; border-bottom: 1px solid var(--line); color: var(--navy); }
+    .panel-head strong { font-weight: 760; }
+    .panel-head small { display: block; color: var(--muted); font-weight: 400; margin-top: 4px; }
+    .panel-body { padding: 17px; }
+    .option-row { margin-bottom: 16px; }
+    .option-row:last-child { margin-bottom: 0; }
+    .option-top { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 6px; font-size: 13px; }
+    .option-top strong { font-size: 14px; }
+    .track { height: 11px; background: #edf1f3; border-radius: 99px; overflow: hidden; }
+    .fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg,var(--teal),#48a9a1); min-width: 2px; }
+    .option-note { color: var(--muted); margin-top: 5px; font-size: 12px; }
+    .confidence-list { margin: 7px 0 0; padding: 7px 9px; border-radius: 8px; background: #f4f7f8; }
+    .confidence-item { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; color: var(--muted); font-size: 11px; }
+    .confidence-item span:last-child { color: var(--ink); font-variant-numeric: tabular-nums; }
+    .matrix-wrap { overflow: auto; }
+    .matrix { min-width: 700px; width: 100%; border-collapse: separate; border-spacing: 7px; }
+    .matrix th { background: transparent; color: var(--muted); font-size: 12px; position: static; border: 0; }
+    .matrix td { border: 1px solid #cbdde1; border-radius: 9px; background: #edf7f5; text-align: center; padding: 15px 10px; min-width: 140px; }
+    .matrix td strong { display: block; font-size: 20px; color: var(--navy); }
+    .matrix td small { color: var(--muted); }
+    .table-wrap { overflow: auto; max-width: 100%; }
+    table.data { border-collapse: collapse; width: 100%; min-width: 1000px; }
+    table.data th, table.data td { padding: 10px 11px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; font-size: 12px; }
+    table.data th { position: sticky; top: 0; z-index: 1; background: #e9f1f3; color: #264658; font-weight: 750; }
+    table.data th:first-child, table.data th:nth-child(2), table.data td:first-child, table.data td:nth-child(2) { text-align: left; }
+    table.data tbody tr:hover { background: #f4faf9; }
+    table.data tbody tr.clickable { cursor: pointer; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; }
+    input, select { border: 1px solid #cbd7dc; border-radius: 8px; background: white; color: var(--ink); padding: 8px 10px; }
+    input { min-width: 280px; }
+    .pager { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
+    .pager button { border: 1px solid #c9d5da; background: white; border-radius: 7px; padding: 6px 11px; cursor: pointer; }
+    .pager button:disabled { opacity: .45; cursor: default; }
+    .pager span { color: var(--muted); font-size: 12px; min-width: 170px; text-align: center; }
+    .detail { display: none; margin-top: 14px; }
+    .detail.active { display: block; }
+    .detail-title { display: flex; justify-content: space-between; gap: 15px; flex-wrap: wrap; align-items: center; }
+    .detail-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; padding: 16px; }
+    .detail-box { border: 1px solid var(--line); border-radius: 10px; padding: 13px; background: #fbfcfc; }
+    .detail-box h3 { font-size: 14px; margin: 0 0 10px; color: var(--navy); }
+    .detail-box ul { list-style: none; margin: 0; padding: 0; }
+    .detail-box li { display: flex; justify-content: space-between; gap: 9px; padding: 4px 0; font-size: 12px; }
+    .error { display: none; background: #fff0f1; color: #842c36; border: 1px solid #e6b9bf; padding: 13px; border-radius: 9px; margin-bottom: 16px; }
+    code { background: #e9eef0; border-radius: 5px; padding: 2px 5px; }
+    footer { color: var(--muted); text-align: center; padding: 8px 24px 28px; font-size: 12px; }
+    @media (max-width: 1100px) { .distribution-grid, .detail-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+    @media (max-width: 850px) { .hero-row { flex-direction: column; } .hero-actions { justify-content: flex-start; min-width: 0; } .cards { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+    @media (max-width: 620px) { .cards, .distribution-grid, .detail-grid { grid-template-columns: 1fr; } main { padding: 16px; } .hero { padding: 26px 18px; } input { min-width: 100%; } .section-head { align-items: flex-start; flex-direction: column; } }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div class="hero-row">
+      <div>
+        <div class="eyebrow">TRELLIS · Subjective Evaluation</div>
+        <h1>原始选项分布看板</h1>
+        <div class="subtitle">按总体、14 个大类和 700 个 sampleId 直接查看 2D/3D 判断、置信度与原图选择的次数和占比。</div>
+      </div>
+      <div class="hero-actions">
+        <button id="refreshButton" class="button" type="button">刷新源数据</button>
+        <a class="button" href="/download/markdown">下载说明</a>
+        <a class="button accent" href="/download/excel">下载 Excel</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div id="error" class="error"></div>
+    <div class="status-line"><span class="dot"></span><span id="status">正在读取统计结果…</span></div>
+    <div class="notice"><strong>统计方式：</strong>每个 JSONL <code>items</code> 元素计为一条评价。普通选项以当前层级全部评价为分母；原图位置和类型以选择了“大体相近”或“区别显著”的评价为分母；置信度在所属判断选项下统计。</div>
+
+    <section><div id="cards" class="grid cards"></div></section>
+
+    <section>
+      <div class="section-head"><div><h2>总体原始选项分布</h2><p>2D 与 3D 判断面板在每个父选项下展开对应置信度；另列2D五组明细。</p></div></div>
+      <div id="overallDistributions" class="grid distribution-grid"></div>
+    </section>
+
+    <section>
+      <div class="section-head"><div><h2>总体 2D × 3D 联合分布</h2><p>每个单元格显示组合次数及其占全部 5,838 条评价的比例。</p></div></div>
+      <div id="overallMatrix" class="panel panel-body matrix-wrap"></div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <div><h2>14 个大类</h2><p>选择维度后比较各类别的选项次数和类别内占比。</p></div>
+        <select id="groupDimension"></select>
+      </div>
+      <div class="panel table-wrap"><table id="groupTable" class="data"><thead></thead><tbody></tbody></table></div>
+      <div id="groupDetail" class="panel detail"></div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <div><h2>700 个 sampleId</h2><p>按类别、sampleId 和原始选项维度筛选；点击行查看该样本的全部分布。</p></div>
+        <div class="toolbar">
+          <select id="sampleGroup"><option value="">全部类别</option></select>
+          <select id="sampleDimension"></select>
+          <input id="sampleSearch" type="search" placeholder="搜索 sampleId">
+          <select id="sampleSort"><option value="sample">按 sampleId</option><option value="responses">评价数降序</option><option value="firstOption">当前维度首个选项占比降序</option></select>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="table-wrap"><table id="sampleTable" class="data"><thead></thead><tbody></tbody></table></div>
+        <div class="pager"><button id="prevPage" type="button">上一页</button><span id="pageInfo"></span><button id="nextPage" type="button">下一页</button></div>
+      </div>
+      <div id="sampleDetail" class="panel detail"></div>
+    </section>
+  </main>
+  <footer>数据来自 <code>data/submissions.jsonl</code>；页面不依赖外部网络资源。</footer>
+
+  <script>
+    const state = { data: null, page: 1, pageSize: 50, filtered: [] };
+    const $ = (id) => document.getElementById(id);
+    const pct = (value) => `${Number(value).toFixed(4)}%`;
+    const int = (value) => Number(value).toLocaleString('zh-CN');
+    const getDimension = (aggregate, key) => aggregate.distributions.filter((row) => row.dimension === key);
+    const confidenceRows = (aggregate, kind, parentOption) => aggregate.confidence_by_judgment[kind].filter((row) => row.parent_option === parentOption);
+
+    function showError(message) { $('error').style.display = 'block'; $('error').textContent = message; }
+
+    function renderCards(data) {
+      $('cards').innerHTML = [
+        ['提交记录', int(data.meta.submission_count), '每行 JSONL 计为一次提交'],
+        ['逐样本评价', int(data.meta.response_count), '每个 items 元素计为一条'],
+        ['数据类别', int(data.meta.group_count), 'A1–A10、B1–B4'],
+        ['唯一 sampleId', int(data.meta.sample_count), '14 类 × 每类 50 个'],
+      ].map(([label,value,meta]) => `<div class="card"><div class="card-label">${label}</div><div class="card-value">${value}</div><div class="card-meta">${meta}</div></div>`).join('');
+    }
+
+    function distributionPanel(dimension, rows) {
+      const denominator = rows[0]?.denominator ?? 0;
+      const kind = dimension.dimension === 'stealth_judgment' ? 'stealth' : dimension.dimension === 'attack_judgment' ? 'attack' : null;
+      return `<div class="panel"><div class="panel-head"><strong>${dimension.dimension_label}</strong><small>分母 ${int(denominator)} 条</small></div><div class="panel-body">${rows.map((row) => {
+        const nested = kind ? `<div class="confidence-list">${confidenceRows(state.data.overall,kind,row.option).map((child) => `<div class="confidence-item"><span>${child.confidence_label}</span><span>${int(child.count)} / ${int(child.denominator)} · ${pct(child.percent)}</span></div>`).join('')}</div>` : '';
+        return `<div class="option-row"><div class="option-top"><strong>${row.option_label}</strong><span>${pct(row.percent)}</span></div><div class="track"><div class="fill" style="width:${Math.max(.2,row.percent)}%"></div></div><div class="option-note">${int(row.count)} / ${int(row.denominator)}</div>${nested}</div>`;
+      }).join('')}</div></div>`;
+    }
+
+    function renderOverall(data) {
+      $('overallDistributions').innerHTML = data.dimensions.map((dimension) => distributionPanel(dimension, getDimension(data.overall, dimension.dimension))).join('');
+      $('overallMatrix').innerHTML = matrixTable(data.overall.cross_2d_3d);
+    }
+
+    function matrixTable(rows) {
+      const stealth = [...new Map(rows.map((row) => [row.stealth_option,row.stealth_label])).entries()];
+      const attack = [...new Map(rows.map((row) => [row.attack_option,row.attack_label])).entries()];
+      const cell = new Map(rows.map((row) => [`${row.stealth_option}|${row.attack_option}`,row]));
+      return `<table class="matrix"><thead><tr><th>2D ↓ / 3D →</th>${attack.map(([,label]) => `<th>${label}</th>`).join('')}</tr></thead><tbody>${stealth.map(([sKey,sLabel]) => `<tr><th>${sLabel}</th>${attack.map(([aKey]) => { const row=cell.get(`${sKey}|${aKey}`); return `<td><strong>${int(row.count)}</strong><small>${pct(row.percent)}</small></td>`; }).join('')}</tr>`).join('')}</tbody></table>`;
+    }
+
+    function populateDimensionSelect(select) {
+      select.innerHTML = state.data.dimensions.map((dimension) => `<option value="${dimension.dimension}">${dimension.dimension_label}</option>`).join('');
+    }
+
+    function renderAggregateTable(table, aggregates, dimensionKey, firstColumns, rowBuilder) {
+      const dimension = state.data.dimensions.find((item) => item.dimension === dimensionKey);
+      table.querySelector('thead').innerHTML = `<tr>${firstColumns.map((label) => `<th>${label}</th>`).join('')}${dimension.options.map((option) => `<th>${option.option_label} 次数</th><th>${option.option_label} 占比</th>`).join('')}<th>分母</th></tr>`;
+      table.querySelector('tbody').innerHTML = aggregates.map((aggregate) => {
+        const rows = getDimension(aggregate, dimensionKey);
+        const dataAttribute = aggregate.sample_id ? `data-sample="${aggregate.sample_id}"` : aggregate.group ? `data-group="${aggregate.group}"` : '';
+        return `<tr class="clickable" ${dataAttribute}>${rowBuilder(aggregate)}${rows.map((row) => `<td>${int(row.count)}</td><td>${pct(row.percent)}</td>`).join('')}<td>${int(rows[0]?.denominator ?? 0)}</td></tr>`;
+      }).join('');
+    }
+
+    function renderGroups() {
+      renderAggregateTable($('groupTable'), state.data.groups, $('groupDimension').value, ['类别','名称','评价数'], (g) => `<td><strong>${g.group}</strong></td><td>${g.label}</td><td>${int(g.response_count)}</td>`);
+      document.querySelectorAll('#groupTable tbody tr[data-group]').forEach((row) => row.addEventListener('click',() => showGroup(row.dataset.group)));
+    }
+
+    function applySampleFilters() {
+      const group = $('sampleGroup').value;
+      const query = $('sampleSearch').value.trim().toLowerCase();
+      const dimension = $('sampleDimension').value;
+      const sort = $('sampleSort').value;
+      const bySample = (a,b) => a.group.localeCompare(b.group,undefined,{numeric:true}) || a.sample_id.localeCompare(b.sample_id);
+      const firstPercent = (row) => getDimension(row,dimension)[0]?.percent ?? 0;
+      state.filtered = state.data.samples.filter((sample) => (!group || sample.group === group) && (!query || sample.sample_id.toLowerCase().includes(query)));
+      if (sort === 'responses') state.filtered.sort((a,b) => b.response_count-a.response_count || bySample(a,b));
+      else if (sort === 'firstOption') state.filtered.sort((a,b) => firstPercent(b)-firstPercent(a) || bySample(a,b));
+      else state.filtered.sort(bySample);
+      state.page = Math.min(state.page,Math.max(1,Math.ceil(state.filtered.length/state.pageSize)));
+      renderSamples();
+    }
+
+    function renderSamples() {
+      const start = (state.page-1)*state.pageSize;
+      const rows = state.filtered.slice(start,start+state.pageSize);
+      renderAggregateTable($('sampleTable'), rows, $('sampleDimension').value, ['类别','sampleId','评价数'], (sample) => `<td><strong>${sample.group}</strong></td><td>${sample.sample_id}</td><td>${int(sample.response_count)}</td>`);
+      document.querySelectorAll('#sampleTable tbody tr[data-sample]').forEach((row) => row.addEventListener('click',() => showSample(row.dataset.sample)));
+      const pageCount = Math.max(1,Math.ceil(state.filtered.length/state.pageSize));
+      $('pageInfo').textContent = `第 ${state.page} / ${pageCount} 页 · 共 ${state.filtered.length} 个 sampleId`;
+      $('prevPage').disabled = state.page <= 1;
+      $('nextPage').disabled = state.page >= pageCount;
+    }
+
+    function renderDetail(detail, aggregate, title, subtitle) {
+      detail.classList.add('active');
+      detail.innerHTML = `<div class="panel-head detail-title"><div><strong>${title}</strong><small>${subtitle}</small></div></div><div class="detail-grid">${state.data.dimensions.map((dimension) => {
+        const kind = dimension.dimension === 'stealth_judgment' ? 'stealth' : dimension.dimension === 'attack_judgment' ? 'attack' : null;
+        return `<div class="detail-box"><h3>${dimension.dimension_label}</h3><ul>${getDimension(aggregate,dimension.dimension).map((row) => `<li><span>${row.option_label}</span><span>${row.count} · ${pct(row.percent)}</span></li>${kind ? `<li><div class="confidence-list" style="width:100%">${confidenceRows(aggregate,kind,row.option).map((child) => `<div class="confidence-item"><span>${child.confidence_label}</span><span>${child.count} / ${child.denominator} · ${pct(child.percent)}</span></div>`).join('')}</div></li>` : ''}`).join('')}</ul></div>`;
+      }).join('')}</div><div class="panel-head"><strong>2D × 3D 联合分布</strong></div><div class="panel-body matrix-wrap">${matrixTable(aggregate.cross_2d_3d)}</div>`;
+      detail.scrollIntoView({behavior:'smooth',block:'nearest'});
+    }
+
+    function showGroup(groupId) {
+      const group = state.data.groups.find((row) => row.group === groupId);
+      if (!group) return;
+      renderDetail($('groupDetail'), group, `${group.group} · ${group.label}`, `${group.sample_count} 个 sampleId；${group.response_count} 条评价；原图选择分母 ${group.original_choice_count}`);
+    }
+
+    function showSample(sampleId) {
+      const sample = state.data.samples.find((row) => row.sample_id === sampleId);
+      if (!sample) return;
+      renderDetail($('sampleDetail'), sample, `${sample.group} · ${sample.group_label} · ${sample.sample_id}`, `${sample.response_count} 条评价；原图选择分母 ${sample.original_choice_count}`);
+    }
+
+    function render(data) {
+      state.data = data;
+      renderCards(data); renderOverall(data);
+      populateDimensionSelect($('groupDimension')); populateDimensionSelect($('sampleDimension'));
+      $('sampleGroup').innerHTML = '<option value="">全部类别</option>' + data.groups.map((g) => `<option value="${g.group}">${g.group} · ${g.label}</option>`).join('');
+      renderGroups(); state.page = 1; applySampleFilters();
+      $('status').textContent = `统计时间 ${data.meta.computed_at} · 源文件 SHA256 ${data.meta.sha256.slice(0,12)}…`;
+    }
+
+    async function load(refresh=false) {
+      $('refreshButton').disabled = true; $('error').style.display = 'none';
+      $('status').textContent = refresh ? '正在重新读取源数据并更新附件…' : '正在读取统计结果…';
+      try {
+        const response = await fetch(`/api/stats${refresh?'?refresh=true':''}`,{cache:'no-store'});
+        if (!response.ok) throw new Error((await response.json()).detail || `HTTP ${response.status}`);
+        render(await response.json());
+      } catch (error) { showError(`读取异常：${error.message}`); $('status').textContent = '统计结果未能读取'; }
+      finally { $('refreshButton').disabled = false; }
+    }
+
+    $('refreshButton').addEventListener('click',() => load(true));
+    $('groupDimension').addEventListener('change',renderGroups);
+    $('sampleGroup').addEventListener('change',() => { state.page=1; applySampleFilters(); });
+    $('sampleDimension').addEventListener('change',() => { state.page=1; applySampleFilters(); });
+    $('sampleSearch').addEventListener('input',() => { state.page=1; applySampleFilters(); });
+    $('sampleSort').addEventListener('change',() => { state.page=1; applySampleFilters(); });
+    $('prevPage').addEventListener('click',() => { state.page-=1; renderSamples(); });
+    $('nextPage').addEventListener('click',() => { state.page+=1; renderSamples(); });
+    load();
+  </script>
+</body>
+</html>
